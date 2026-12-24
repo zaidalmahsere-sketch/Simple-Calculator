@@ -23,6 +23,4 @@
 - عدد الاختبارات المنفذة: **7**
 - الاختبارات الناجحة: **7** (`OK`)
 - أبرز الحالات: `test_add`, `test_subtract`, `test_multiply`, `test_divide`, `test_zero_division`, `test_bad_number_parsing`, `test_history_search_and_persistence`.
-
-## 5. الخلاصة
-المشروع جاهز للتسليم ويغطي متطلبات المراحل الثلاث بشكل متكامل مع توثيق واضح وسهل المراجعة.
+.
