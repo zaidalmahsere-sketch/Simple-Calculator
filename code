@@ -1,0 +1,215 @@
+import json
+import unittest
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import List, Optional
+
+DEFAULT_HISTORY_FILE = "calc_history.json"
+
+
+@dataclass
+class CalculationRecord:
+    num1: float
+    operator: str
+    num2: float
+    result: float
+    timestamp: str
+
+    def to_dict(self) -> dict:
+        return {
+            "num1": self.num1,
+            "operator": self.operator,
+            "num2": self.num2,
+            "result": self.result,
+            "timestamp": self.timestamp,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict) -> Optional["CalculationRecord"]:
+        try:
+            return cls(
+                num1=float(data["num1"]),
+                operator=str(data["operator"]),
+                num2=float(data["num2"]),
+                result=float(data["result"]),
+                timestamp=str(data["timestamp"]),
+            )
+        except (KeyError, TypeError, ValueError):
+            return None
+
+
+class Calculator:
+    SUPPORTED_OPERATORS = ("+", "-", "*", "/")
+
+    @staticmethod
+    def parse_number(raw: str) -> float:
+        text = raw.strip()
+        if not text:
+            raise ValueError("Number input cannot be empty.")
+        try:
+            value = float(text)
+        except ValueError as exc:
+            raise ValueError(f"Invalid number: {raw}") from exc
+        if value != value or value in (float("inf"), float("-inf")):
+            raise ValueError("Number must be finite.")
+        return value
+
+    @classmethod
+    def calculate(cls, num1: float, operator: str, num2: float) -> float:
+        op = operator.strip()
+        if op not in cls.SUPPORTED_OPERATORS:
+            raise ValueError(f"Unsupported operator '{op}'. Use +, -, *, or /.")
+        if op == "+":
+            return num1 + num2
+        if op == "-":
+            return num1 - num2
+        if op == "*":
+            return num1 * num2
+        if num2 == 0:
+            raise ZeroDivisionError("Cannot divide by zero.")
+        return num1 / num2
+
+
+class History:
+    def __init__(self, filepath: str = DEFAULT_HISTORY_FILE) -> None:
+        self.filepath = Path(filepath)
+        self.records: List[CalculationRecord] = []
+
+    def add(self, num1: float, operator: str, num2: float, result: float) -> CalculationRecord:
+        record = CalculationRecord(
+            num1=num1,
+            operator=operator.strip(),
+            num2=num2,
+            result=result,
+            timestamp=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        )
+        self.records.append(record)
+        return record
+
+    def search_by_operator(self, operator: str) -> List[CalculationRecord]:
+        op = operator.strip()
+        return [r for r in self.records if r.operator == op]
+
+    def save_to_file(self) -> None:
+        payload = [r.to_dict() for r in self.records]
+        self.filepath.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+
+    def load_from_file(self) -> None:
+        if not self.filepath.exists():
+            self.records = []
+            return
+        try:
+            raw_data = json.loads(self.filepath.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            self.records = []
+            return
+        if not isinstance(raw_data, list):
+            self.records = []
+            return
+        loaded: List[CalculationRecord] = []
+        for item in raw_data:
+            if isinstance(item, dict):
+                rec = CalculationRecord.from_dict(item)
+                if rec:
+                    loaded.append(rec)
+        self.records = loaded
+
+
+def run_cli() -> None:
+    history = History()
+    history.load_from_file()
+
+    while True:
+        print("\n=== Simple Calculator ===")
+        print("1. Calculate (+, -, *, /)")
+        print("2. View history")
+        print("3. Search history by operator")
+        print("4. Save history")
+        print("5. Exit")
+        choice = input("Choose an option: ").strip()
+
+        if choice == "1":
+            try:
+                num1 = Calculator.parse_number(input("Enter first number: "))
+                op = input("Enter operator (+, -, *, /): ").strip()
+                num2 = Calculator.parse_number(input("Enter second number: "))
+                result = Calculator.calculate(num1, op, num2)
+                rec = history.add(num1, op, num2, result)
+                print(f"Result: {result} (recorded at {rec.timestamp})")
+            except (ValueError, ZeroDivisionError) as exc:
+                print(f"Error: {exc}")
+        elif choice == "2":
+            if not history.records:
+                print("No history records.")
+            for idx, r in enumerate(history.records, start=1):
+                print(f"{idx}. [{r.timestamp}] {r.num1} {r.operator} {r.num2} = {r.result}")
+        elif choice == "3":
+            op = input("Enter operator to search (+, -, *, /): ").strip()
+            matches = history.search_by_operator(op)
+            print(f"Found {len(matches)} record(s) for '{op}':")
+            for idx, r in enumerate(matches, start=1):
+                print(f"{idx}. [{r.timestamp}] {r.num1} {r.operator} {r.num2} = {r.result}")
+        elif choice == "4":
+            try:
+                history.save_to_file()
+                print(f"Saved to {history.filepath}")
+            except OSError as exc:
+                print(f"File error: {exc}")
+        elif choice == "5":
+            try:
+                history.save_to_file()
+            except OSError as exc:
+                print(f"File error: {exc}")
+            print("Goodbye.")
+            break
+        else:
+            print("Invalid option. Try again.")
+
+
+class TestCalculator(unittest.TestCase):
+    def test_add(self) -> None:
+        self.assertEqual(Calculator.calculate(5, "+", 3), 8)
+
+    def test_subtract(self) -> None:
+        self.assertEqual(Calculator.calculate(10, "-", 4), 6)
+
+    def test_multiply(self) -> None:
+        self.assertEqual(Calculator.calculate(6, "*", 7), 42)
+
+    def test_divide(self) -> None:
+        self.assertEqual(Calculator.calculate(20, "/", 4), 5)
+
+    def test_zero_division(self) -> None:
+        with self.assertRaises(ZeroDivisionError):
+            Calculator.calculate(10, "/", 0)
+
+    def test_bad_number_parsing(self) -> None:
+        with self.assertRaises(ValueError):
+            Calculator.parse_number("abc")
+
+    def test_history_search_and_persistence(self) -> None:
+        test_file = Path("test_calc_history.json")
+        try:
+            hist = History(str(test_file))
+            hist.add(2, "+", 3, 5)
+            hist.add(4, "*", 5, 20)
+            hist.save_to_file()
+
+            hist2 = History(str(test_file))
+            hist2.load_from_file()
+            self.assertEqual(len(hist2.records), 2)
+            matches = hist2.search_by_operator("*")
+            self.assertEqual(len(matches), 1)
+            self.assertEqual(matches[0].result, 20)
+        finally:
+            if test_file.exists():
+                test_file.unlink()
+
+
+if __name__ == "__main__":
+    import sys
+    if "--test" in sys.argv:
+        unittest.main(argv=[sys.argv[0]])
+    else:
+        run_cli()
