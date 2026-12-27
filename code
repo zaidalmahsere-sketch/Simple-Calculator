@@ -209,7 +209,7 @@ class TestCalculator(unittest.TestCase):
 def run_test():
     unittest.TextTestRunner(verbosity=2).run(
         unittest.defaultTestLoader.loadTestsFromTestCase(TestCalculator)
-        
+        )
 if __name__ == "__main__":
     import sys
     if "--test" in sys.argv:
